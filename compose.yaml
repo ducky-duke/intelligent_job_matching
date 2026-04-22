@@ -1,0 +1,46 @@
+# Two services on the same network. Streamlit points at `phoenix:6006`
+# internally; the host maps :8501 (Streamlit UI) and :6006 (Phoenix UI).
+#
+#   docker compose up --build
+#
+# Traces persist across restarts via the `phoenix-data` volume.
+
+services:
+  phoenix:
+    image: arizephoenix/phoenix:latest
+    ports:
+      - "6006:6006"
+    volumes:
+      - phoenix-data:/root/.phoenix
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://localhost:6006')"
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+
+  app:
+    build:
+      context: .
+      args:
+        # Compose has its own Phoenix service — skip installing the server
+        # into the app image, which trims ~500 MB.
+        INSTALL_PHOENIX_SERVER: "false"
+    environment:
+      # Entrypoint sees this and skips the embedded `phoenix serve` branch.
+      EMBEDDED_PHOENIX: "false"
+      PHOENIX_COLLECTOR_ENDPOINT: "http://phoenix:6006/v1/traces"
+    env_file:
+      - .env
+    ports:
+      - "8501:8501"
+    depends_on:
+      phoenix:
+        condition: service_healthy
+
+volumes:
+  phoenix-data:
